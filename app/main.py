@@ -20,6 +20,18 @@ from gcell.dna.nr_motif_v1 import NrMotifV1
 from gcell.protein.af2 import AFPairseg
 from gcell.utils.pdb_viewer import view_pdb_html
 from genomespy import GenomeSpy
+from os import environ
+DATA_ACCESS = """
+## GET data access
+This bucket uses AWS Requester Pays. Configure your AWS CLI credentials. Your account may incur request and transfer charges.
+Replace `--no-sign-request` with `--request-payer requester`. To list hg38 interpretation results by cell type, run
+`aws s3 ls s3://2023-get-xf2217/get_demo/Interpretation_all_hg38_allembed_v4_natac/ --request-payer requester`
+"""
+if __name__ == "__main__" and environ.get("SPACE_ID") and not environ.get("AWS_ACCESS_KEY_ID"):
+    with gr.Blocks() as info:
+        gr.Markdown("# GET Catalog\nInteractive plots are currently unavailable.\n" + DATA_ACCESS)
+    info.launch(server_name="0.0.0.0", server_port=7860)
+    raise SystemExit(0)
 
 gs = GenomeSpy()
 
@@ -27,7 +39,7 @@ cfg = load_config("s3_interpret")
 plt.rcParams["figure.dpi"] = 100
 
 if cfg.s3_uri:  # Use S3 path if exists
-    s3_file_sys = s3fs.S3FileSystem(anon=True)
+    s3_file_sys = s3fs.S3FileSystem(anon=False, requester_pays=True)
     cfg.celltype.data_dir = (
         f"{cfg.s3_uri}/pretrain_human_bingren_shendure_apr2023/fetal_adult/"
     )
@@ -38,7 +50,8 @@ if cfg.s3_uri:  # Use S3 path if exists
     cfg.celltype.assets_dir = f"{cfg.s3_uri}/assets/"
     cell_type_annot = pd.read_csv(
         cfg.celltype.data_dir.split("fetal_adult")[0]
-        + "data/cell_type_pretrain_human_bingren_shendure_apr2023.txt"
+        + "data/cell_type_pretrain_human_bingren_shendure_apr2023.txt",
+        storage_options=dict(anon=False, requester_pays=True),
     )
     cell_type_id_to_name = dict(zip(cell_type_annot["id"], cell_type_annot["celltype"]))
     cell_type_name_to_id = dict(zip(cell_type_annot["celltype"], cell_type_annot["id"]))
@@ -78,11 +91,11 @@ def view_pdb(seg_pair, a):
     if cfg.s3_uri:
         bucket_name = f"{cfg.s3_uri}".split("//")[1].split("/")[0]
         path_in_bucket = pdb_path.split("/", 1)[1]
-        file_name = pdb_path.split("/")[-1]
-        output_path = f"https://{bucket_name}.s3.amazonaws.com/{path_in_bucket}"
+        from shlex import quote
+        output_path = quote(f"s3://{bucket_name}/{path_in_bucket}")
         output_text = f"""
         ### Download PDB
-        [{file_name}]({output_path})
+        `aws s3 cp {output_path} . --request-payer requester`
         """
     else:  # No download link if running locally
         output_text = ""
@@ -153,7 +166,7 @@ if __name__ == "__main__":
             Checkout our [paper](https://www.nature.com/articles/s41586-024-08391-z), [model package](https://github.com/GET-Foundation/get_model)
             and [analysis package](https://github.com/GET-Foundation/gcell) for more details.
 
-            Pretrained models, training data, infered structures and regulatory information are hosted on a public [S3 bucket](s3://2023-get-xf2217/get_demo)
+            """ + DATA_ACCESS + """
         """
         )
 
